@@ -162,7 +162,11 @@ internal sealed class LcdPanel : IDisposable
     {
         _stopped.Set();
         _wake.Set();
-        _thread.Join(2000);
+        if (_thread.Join(2000))
+        {
+            _wake.Dispose();
+            _stopped.Dispose();
+        }
     }
 
     private void Run()
@@ -332,13 +336,13 @@ internal sealed class LcdPanel : IDisposable
 
         private readonly IntPtr _handle;
         private readonly EventWaitHandle _event = new(false, EventResetMode.ManualReset);
-        private readonly int _outLen;
+        private readonly byte[] _outBuf;
         private readonly int _inLen;
 
         private HidLink(IntPtr handle, int outLen, int inLen)
         {
             _handle = handle;
-            _outLen = outLen;
+            _outBuf = new byte[outLen];
             _inLen = inLen;
         }
 
@@ -412,9 +416,9 @@ internal sealed class LcdPanel : IDisposable
 
         private bool WriteReport(ReadOnlySpan<byte> report)
         {
-            var buf = new byte[_outLen];
-            report.CopyTo(buf.AsSpan(1));
-            return Transfer(buf, write: true, 1000) >= ReportLength;
+            _outBuf[0] = 0;
+            report.CopyTo(_outBuf.AsSpan(1));
+            return Transfer(_outBuf, write: true, 1000) >= ReportLength;
         }
 
         private byte[]? Read(int timeoutMs)
@@ -656,6 +660,7 @@ internal static class JpegEncoder
             if (seek(stream, 0, 1 /* STREAM_SEEK_CUR */, &size) != 0) return null;
             if (LcdNative.GetHGlobalFromStream(stream, out var hglobal) != 0) return null;
             var mem = LcdNative.GlobalLock(hglobal);
+            if (mem == IntPtr.Zero) return null;
             try { return new ReadOnlySpan<byte>((void*)mem, (int)size).ToArray(); }
             finally { LcdNative.GlobalUnlock(hglobal); }
         }

@@ -94,7 +94,11 @@ internal abstract class LcdFeed : IDisposable
     {
         _stop.Set();
         _unpaused.Set();
-        _thread.Join(2000);
+        if (_thread.Join(2000))
+        {
+            _unpaused.Dispose();
+            _stop.Dispose();
+        }
     }
 }
 
@@ -146,7 +150,6 @@ internal sealed unsafe class LcdCanvas : IDisposable
                 BiPlanes = 1,
                 BiBitCount = 32,
             },
-            BmiColors = new uint[4],
         };
         // A DIB starts at its lowest address, which for a bottom-up image is the last row.
         var bits = bottomUp ? scan0 + pitch * (height - 1) : scan0;

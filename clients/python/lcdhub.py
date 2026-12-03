@@ -24,6 +24,7 @@ from dataclasses import dataclass
 
 PIPE = r"\\.\pipe\LcdHub"
 VERSION = 4
+MAX_MESSAGE_BYTES = 16 << 20
 MSG_HELLO, MSG_PANELS, MSG_FRAME, MSG_STYLE, MSG_VISIBILITY, MSG_STATUS = 1, 2, 3, 4, 5, 6
 FLAG_ALERT, FLAG_TOAST, FLAG_LIFETIME = 1, 2, 4
 STATUS_COLOR, STATUS_LIFETIME = 1, 2
@@ -133,9 +134,9 @@ class LcdHub:
             self._write(MSG_HELLO, struct.pack("<H", VERSION) + _pack_str(self.name))
             for key in list(self._statuses):
                 self._status(key)
-            return True
+            return self._pipe is not None
         except OSError:
-            self._pipe = None
+            self._drop()
             return False
 
     def _drop(self) -> bool:
@@ -153,7 +154,7 @@ class LcdHub:
     def _frame(self, panel_id: str, pixels: bytes, alert: bool, toast: bool, lifetime: float) -> None:
         if self._pipe is None:
             return  # dropped while disconnected, as in the C# client
-        ms = min(int(lifetime * 1000), 0xFFFFFFFF)
+        ms = min(max(0, int(lifetime * 1000)), 0xFFFFFFFF)
         flags = (FLAG_ALERT if alert else 0) | (FLAG_TOAST if toast else 0) | (FLAG_LIFETIME if ms else 0)
         body = _pack_str(panel_id) + bytes([flags]) + (struct.pack("<I", ms) if ms else b"") + pixels
         try:
@@ -167,10 +168,12 @@ class LcdHub:
         text, level, color, expires_at = self._statuses.get(key, ("", INFO, None, 0))
         ms = 0
         if expires_at:
-            ms = int((expires_at - time.monotonic()) * 1000)
-            if ms <= 0:
+            remaining = expires_at - time.monotonic()
+            if remaining <= 0:
                 del self._statuses[key]
                 text, color, ms = "", None, 0
+            else:
+                ms = min(max(1, int(remaining * 1000)), 0xFFFFFFFF)
         flags = (STATUS_COLOR if color is not None else 0) | (STATUS_LIFETIME if ms else 0)
         body = (_pack_str(key) + _pack_str(text) + bytes([level, flags])
                 + (struct.pack("<I", color) if color is not None else b"")
@@ -188,6 +191,8 @@ class LcdHub:
         while True:
             if len(self._buffer) >= 5:
                 (length,) = struct.unpack_from("<I", self._buffer)
+                if length < 1 or length > MAX_MESSAGE_BYTES:
+                    raise OSError(f"bad message length {length}")
                 if len(self._buffer) >= 4 + length:
                     kind, body = self._buffer[4], self._buffer[5:4 + length]
                     self._buffer = self._buffer[4 + length:]
@@ -203,6 +208,8 @@ class LcdHub:
 
 def _pack_str(s: str) -> bytes:
     data = s.encode()
+    if len(data) > 0xFFFF:
+        raise ValueError("string too long")
     return struct.pack("<H", len(data)) + data
 
 

@@ -16,7 +16,6 @@ internal static class Gdi
                 BiPlanes = 1,
                 BiBitCount = 32,
             },
-            BmiColors = new uint[4],
         };
         return NativeMethods.CreateDIBSection(dc, ref bmi, Win32Consts.DIB_RGB_COLORS, out bits, IntPtr.Zero, 0);
     }

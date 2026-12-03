@@ -150,6 +150,14 @@ Check(Theme.Daylight(day.AddHours(23), rise, set) == 0, "dark at night");
 Check(Theme.Daylight(day.AddHours(2), rise, set) == 0, "dark after midnight");
 Check(Theme.Daylight(day.AddHours(5).AddMinutes(50), rise, set) is > 0.7 and < 0.8, "brightening before sunrise");
 Check(Theme.Daylight(day.AddHours(18), null, null) == 1 && Theme.Daylight(day.AddHours(20), null, null) == 0, "7-to-7 without sun times");
+Check(Theme.Daylight(day.AddHours(12), rise!.Value.AddDays(-1), set!.Value.AddDays(-1)) == 1, "stale yesterday sun times stay daytime in Daylight");
+Check(Theme.For(day.AddHours(12), 51, rise.Value.AddDays(-1), set.Value.AddDays(-1)) is { Phase: DayPhase.Day, SunProgress: > 0 and < 1 },
+    "stale yesterday sun times stay daytime in Theme.For");
+Check(Theme.For(day.AddHours(6), 51, rise, set).Phase == DayPhase.Dawn
+      && Theme.For(day.AddHours(21), 51, rise, set).Phase == DayPhase.Dusk
+      && Theme.For(day.AddHours(23), 51, rise, set).Phase == DayPhase.Night, "Theme.For phases follow sun times");
+Check(Holidays.On(new DateTime(2026, 12, 25))?.Name == Strings.ChristmasDay
+      && Holidays.On(new DateTime(2026, 4, 5))?.Name == Strings.Easter, "Holidays.On matches fixed and Easter dates");
 Check(HubSettings.Parse("""{ "night_brightness": 150 }""", out _) is { NightBrightness: HubSettings.DefaultNightBrightness, Problems.Count: 1 },
     "night_brightness out of range is reported and reset");
 
@@ -162,8 +170,8 @@ Check(System.Text.Json.JsonSerializer.Serialize(typo, SettingsJsonContext.Defaul
     "unknown keys survive a save");
 var bad = HubSettings.Parse("""{ "rotate_seconds": 0, "style": { "mode": "dim", "accent": "blue" }, "launch": [ {} ] }""", out _);
 Check(bad.Problems.Count == 4 && bad.RotateSeconds == HubSettings.DefaultRotateSeconds, "bad values are reported, and repaired where needed");
-var sealedNames = HubSettings.Parse("""{ "launch": [ { "path": "C:\\nope.exe", "tiresias": ["PHARE_API_KEY", "A B", "", "X,Y"] } ] }""", out _);
-Check(sealedNames.Problems.Count(p => p.Contains("tiresias")) == 3 && sealedNames.Launch[0].Tiresias is ["PHARE_API_KEY"],
+var sealedNames = HubSettings.Parse("""{ "launch": [ { "path": "C:\\nope.exe", "tiresias": ["PHARE_API_KEY", "A B", "", "X,Y", "-BAD", "A\\B"] } ] }""", out _);
+Check(sealedNames.Problems.Count(p => p.Contains("tiresias")) == 5 && sealedNames.Launch[0].Tiresias is ["PHARE_API_KEY"],
     "bad tiresias names are reported and dropped, so they never reach tir run");
 HubSettings.Parse("{ nope", out unreadable);
 Check(unreadable, "unparsable JSON is flagged, so Load keeps a copy");
@@ -217,6 +225,17 @@ Check(flowed is [[[], [0]]], "an item too wide beside the time goes under it");
 flowed = StatusStrip.Flow([80, 80], 100, 1, 50, 10);
 Check(flowed is [[[0]], [[1]]], "or, with one line, beside it, cut short");
 Check(StatusStrip.Flow([], 100, 1, 50, 10) is [[[]]], "no items: one page, the time alone");
+
+// ---- compose ----
+var wholePixels = new uint[] { 1, 2, 3, 4, 5, 6 };
+var singleComposed = Hub.Compose(3, 2, [(new RegionRect("p", 0, 0, 3, 2), wholePixels)]);
+Check(ReferenceEquals(singleComposed, wholePixels), "Compose returns sole full-panel region uncopied");
+var multiComposed = Hub.Compose(4, 2, [
+    (new RegionRect("p", 1, 0, 3, 2), [10, 11, 12, 20, 21, 22]),
+    (new RegionRect("p/side", 0, 0, 1, 2), null),
+]);
+Check(multiComposed.SequenceEqual([0u, 10u, 11u, 12u, 0u, 20u, 21u, 22u]),
+    "Compose stitches regions at their coordinates and leaves missing regions black");
 
 // Every settings property is in the schema an editor validates against, and nothing else.
 var schemaPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "settings.schema.json"));

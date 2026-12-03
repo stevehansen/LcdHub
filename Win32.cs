@@ -75,11 +75,10 @@ public struct BITMAPINFOHEADER
 }
 
 [StructLayout(LayoutKind.Sequential)]
-public struct BITMAPINFO
+public unsafe struct BITMAPINFO
 {
     public BITMAPINFOHEADER BmiHeader;
-    [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)]
-    public uint[] BmiColors;
+    public fixed uint BmiColors[4];
 }
 
 [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -374,8 +373,8 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool DestroyIcon(IntPtr hIcon);
 
-    [DllImport(USER32, ExactSpelling = true)]
-    public static extern IntPtr CreateIconIndirect(ref ICONINFO iconInfo);
+    [LibraryImport(USER32)]
+    public static partial IntPtr CreateIconIndirect(ref ICONINFO iconInfo);
 
     [LibraryImport(USER32)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -387,8 +386,8 @@ internal static partial class NativeMethods
     [LibraryImport(USER32)]
     public static partial IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
 
-    [DllImport(USER32, EntryPoint = "DrawTextW", CharSet = CharSet.Unicode)]
-    public static extern int DrawTextW(IntPtr hdc, string lpString, int nCount, ref RECT rect, uint uFormat);
+    [LibraryImport(USER32, EntryPoint = "DrawTextW", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int DrawTextW(IntPtr hdc, string lpString, int nCount, ref RECT rect, uint uFormat);
 
     [DllImport(USER32, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -447,6 +446,10 @@ internal static partial class NativeMethods
     public static partial bool AdjustWindowRectEx(ref RECT rect, uint style, [MarshalAs(UnmanagedType.Bool)] bool menu, uint exStyle);
 
     [LibraryImport(USER32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AdjustWindowRectExForDpi(ref RECT rect, uint style, [MarshalAs(UnmanagedType.Bool)] bool menu, uint exStyle, uint dpi);
+
+    [LibraryImport(USER32)]
     public static partial uint GetDpiForWindow(IntPtr hwnd);
 
     [LibraryImport(USER32)]
@@ -477,8 +480,8 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool DeleteDC(IntPtr hdc);
 
-    [DllImport(GDI32, ExactSpelling = true)]
-    public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
+    [LibraryImport(GDI32)]
+    public static partial IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi, uint iUsage, out IntPtr ppvBits, IntPtr hSection, uint dwOffset);
 
     [LibraryImport(GDI32)]
     public static partial IntPtr CreateBitmap(int width, int height, uint planes, uint bitCount, IntPtr bits);
@@ -522,8 +525,8 @@ internal static partial class NativeMethods
     public static partial bool StretchBlt(IntPtr hdcDst, int xDst, int yDst, int wDst, int hDst,
         IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, uint rop);
 
-    [DllImport(GDI32, ExactSpelling = true)]
-    public static extern int StretchDIBits(IntPtr hdc, int xDst, int yDst, int wDst, int hDst,
+    [LibraryImport(GDI32)]
+    public static partial int StretchDIBits(IntPtr hdc, int xDst, int yDst, int wDst, int hDst,
         int xSrc, int ySrc, int wSrc, int hSrc, IntPtr bits, ref BITMAPINFO bmi, uint usage, uint rop);
 
     // ---- shell32 ----

@@ -237,7 +237,7 @@ internal sealed class HubSettings
             var where = $"launch[{i}].tiresias";
             Launch[i].Tiresias?.RemoveAll(name =>
             {
-                var bad = string.IsNullOrEmpty(name) || name.Any(c => char.IsWhiteSpace(c) || c is ',' or '=' or '"');
+                var bad = string.IsNullOrEmpty(name) || name[0] == '-' || name.Any(c => char.IsWhiteSpace(c) || c is ',' or '=' or '"' or '\\');
                 if (bad) Problems.Add($"{Strings.SettingsBadValue}: {where} \"{name}\"");
                 return bad;
             });
@@ -251,7 +251,9 @@ internal sealed class HubSettings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             Schema = SchemaUrl;
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, SettingsJsonContext.Default.HubSettings));
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, SettingsJsonContext.Default.HubSettings));
+            File.Move(tmp, FilePath, overwrite: true);
         }
         catch (Exception ex) { Diagnose.LogError("settings save", ex); }
     }

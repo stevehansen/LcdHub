@@ -39,6 +39,10 @@ flowchart LR
   after sunset, and brighten again before sunrise, using the weather's sun times.
 - **Per-panel choices.** Each panel can hide any app from its rotation, or keep one app showing
   (alerts still interrupt it).
+- **Panel layouts & regions.** Split any panel into independently rotating strips (`panels.<id>.layout`),
+  each announced to apps at its own size.
+- **Status strips.** Add a compact hub-drawn bar (`kind: "status"`) showing the time, date,
+  weather, connected apps, and apps' status items.
 
 ## Supported devices
 
@@ -94,7 +98,8 @@ edits without a restart. A few things are set only there:
 - `today.weather_location`: the place for the weather, e.g. `"Antwerp"` (looked up with
   [Open-Meteo](https://open-meteo.com), free and without a key).
 - `style.accent`: the accent colour for every app, `"#RRGGBB"` (default: the Windows accent).
-- `launch`: apps the hub starts with itself, restarts when they exit and closes when it closes.
+- `launch`: apps the hub starts with itself, restarts when they exit and closes when it closes (with optional `tiresias` sealed variables via `tir run --only`).
+- `panels.<id>.layout`: split a panel into regions with their own rotation or hub-drawn status strips.
 
 ```json
 {
@@ -151,6 +156,8 @@ void RedrawAll(IReadOnlyList<LcdHubPanel> panels)
   don't send a newer one in time, so a hung app doesn't leave stale data on screen.
 - `lcd.Toast(id, pixels, TimeSpan.FromSeconds(5))` shows a frame over the rotation, a pinned app
   and a video (not over alerts), then the rotation carries on. Stay connected until it's over.
+- `lcd.SetStatus(key, text, ...)` / `lcd.ClearStatus(key)` publishes or withdraws a short status
+  item shown in every panel's status strips.
 - The client connects and reconnects by itself. Frames sent while the hub isn't running
   are dropped.
 

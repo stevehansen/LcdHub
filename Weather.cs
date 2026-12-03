@@ -44,31 +44,34 @@ internal static class WeatherSource
         var stop = _stop = new CancellationTokenSource();
         _ = Task.Run(async () =>
         {
-            (string Name, double Lat, double Lon)? where = null;
-            while (!stop.IsCancellationRequested)
+            using (stop)
             {
-                // A failed fetch (Open-Meteo answers 503 now and then) is retried soon, not in 15 minutes.
-                var next = RetryAfter;
-                try
+                (string Name, double Lat, double Lon)? where = null;
+                while (!stop.IsCancellationRequested)
                 {
-                    where ??= await Geocode(place);
-                    if (where is { } w)
+                    // A failed fetch (Open-Meteo answers 503 now and then) is retried soon, not in 15 minutes.
+                    var next = RetryAfter;
+                    try
                     {
-                        var reading = await Fetch(w.Name, w.Lat, w.Lon);
-                        if (stop.IsCancellationRequested) return;
-                        Volatile.Write(ref _current, reading);
-                        changed();
-                        next = Every;
+                        where ??= await Geocode(place);
+                        if (where is { } w)
+                        {
+                            var reading = await Fetch(w.Name, w.Lat, w.Lon);
+                            if (stop.IsCancellationRequested) return;
+                            Volatile.Write(ref _current, reading);
+                            changed();
+                            next = Every;
+                        }
+                        else next = Every; // an unknown place won't become known by asking again soon
                     }
-                    else next = Every; // an unknown place won't become known by asking again soon
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
+                                                   or InvalidOperationException or NullReferenceException or FormatException)
+                    {
+                        Diagnose.LogError("weather", ex);
+                    }
+                    try { await Task.Delay(next, stop.Token); }
+                    catch (OperationCanceledException) { return; }
                 }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
-                                               or InvalidOperationException or NullReferenceException or FormatException)
-                {
-                    Diagnose.LogError("weather", ex);
-                }
-                try { await Task.Delay(next, stop.Token); }
-                catch (OperationCanceledException) { return; }
             }
         });
     }

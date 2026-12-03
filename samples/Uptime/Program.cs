@@ -27,7 +27,7 @@ await Sample.Run("Uptime", TimeSpan.FromMinutes(1), Down, (c, down) =>
 
     // Headline and rows as one block, centred; rows shrink when there are many.
     int title = c.Size(0.17), gap = title / 2, margin = c.Size(0.08);
-    int row = Math.Min(c.Size(0.13), (c.Height - 2 * margin - title - gap) / down.Count);
+    int row = Math.Max(12, Math.Min(c.Size(0.13), (c.Height - 2 * margin - title - gap) / down.Count));
     int y = (c.Height - (title + gap + row * down.Count)) / 2;
     c.Box(0, 0, c.Width, c.Height, offline > 0 ? 0x300808u : 0x2A1C04u);
     c.Text(headline, c.Width / 2, y, title, Color(offline > 0 ? "offline" : "partial"), Canvas.Align.Center, bold: true);

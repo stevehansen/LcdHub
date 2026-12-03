@@ -69,5 +69,5 @@
 - **"Screen"** meant three things: the hub's per-panel state class, the panel firmware's own fallback screen (its logo), and Windows monitors. *Resolved:* the class is now `PanelSlot`. Say "firmware screen" for the fallback and "monitor" for Windows displays, and don't name a type `Screen`.
 - **"App" vs "Producer" vs "Client"**: the UI says "app", the code says `Producer`, and the library is `LcdHubClient`. Recommendation: use **Producer** in code and docs, keep "app" only in user-facing strings, and treat `LcdHubClient` as the producer's library rather than a domain term.
 - **"Offer"** names both `Hub.Offer` (a producer handing in a frame) and `Rotation.Offer` (a rotation candidate). These are one idea seen from two sides, so keep the term, but don't use it for anything else.
-- **Pick vs last sent**: `PanelSlot.Pick` is what the rotation chose, and `PanelSlot.LastSent` is the picture actually handed to the panel, used to avoid resending it. These were once called `Showing`/`Shown`; don't bring those names back.
+- **Pick vs last sent**: `Region.Pick` is what the rotation chose, and `Region.LastSent` is the picture actually handed to the panel, used to avoid resending it. These were once called `Showing`/`Shown`; don't bring those names back.
 - **"Source"** was used loosely for producers, feeds and video files. Avoid it, and say **Producer** or **Feed**.
