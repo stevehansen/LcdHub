@@ -15,3 +15,9 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet build LcdHub.slnx -c Release
       - run: dotnet run --project Tests/LcdHub.Tests.csproj -c Release
+      - run: python clients/python/test_lcdhub.py
+      - name: Check NativeAOT publish
+        shell: pwsh
+        run: |
+          $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
+          dotnet publish LcdHub.csproj /p:PublishProfile=AOT

@@ -50,11 +50,12 @@ internal static class Preview
     /// <summary>Sizes the window so every panel fits at <see cref="Width"/> (scaled for DPI).</summary>
     private static void FitToPanels(uint style)
     {
-        var scale = NativeMethods.GetDpiForWindow(_hwnd) / 96.0;
+        var dpi = NativeMethods.GetDpiForWindow(_hwnd);
+        var scale = dpi / 96.0;
         var (width, height) = ((int)(Width * scale), 0);
         foreach (var slot in Hub.Slots) height += width * slot.Panel.Height / slot.Panel.Width + (int)(Gap * scale);
         var rect = new RECT { Right = width, Bottom = Math.Max(height, width / 4) };
-        NativeMethods.AdjustWindowRectEx(ref rect, style, false, 0);
+        NativeMethods.AdjustWindowRectExForDpi(ref rect, style, false, 0, dpi);
         NativeMethods.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, rect.Right - rect.Left, rect.Bottom - rect.Top,
             Win32Consts.SWP_NOMOVE | Win32Consts.SWP_NOZORDER);
     }
@@ -82,8 +83,8 @@ internal static class Preview
     {
         var dc = NativeMethods.BeginPaint(hwnd, out var ps);
         NativeMethods.GetClientRect(hwnd, out var client);
-        NativeMethods.FillRect(dc, ref client, _background);
         NativeMethods.SetStretchBltMode(dc, Win32Consts.HALFTONE);
+        NativeMethods.SetBrushOrgEx(dc, 0, 0, IntPtr.Zero);
         var gap = (int)(Gap * NativeMethods.GetDpiForWindow(hwnd) / 96.0);
         var y = 0;
         foreach (var slot in Hub.Slots)
@@ -98,13 +99,24 @@ internal static class Preview
                     {
                         BiSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(), BiWidth = w, BiHeight = -h, BiPlanes = 1, BiBitCount = 32,
                     },
-                    BmiColors = new uint[4],
                 };
                 fixed (uint* bits = pixels)
                     NativeMethods.StretchDIBits(dc, 0, y, client.Right, height, 0, 0, w, h, (IntPtr)bits, ref bmi,
                         Win32Consts.DIB_RGB_COLORS, Win32Consts.SRCCOPY);
             }
+            else
+            {
+                var empty = new RECT { Left = 0, Top = y, Right = client.Right, Bottom = y + height };
+                NativeMethods.FillRect(dc, ref empty, _background);
+            }
+            var spacer = new RECT { Left = 0, Top = y + height, Right = client.Right, Bottom = y + height + gap };
+            NativeMethods.FillRect(dc, ref spacer, _background);
             y += height + gap;
+        }
+        if (y < client.Bottom)
+        {
+            var rest = new RECT { Left = 0, Top = y, Right = client.Right, Bottom = client.Bottom };
+            NativeMethods.FillRect(dc, ref rest, _background);
         }
         NativeMethods.EndPaint(hwnd, in ps);
     }

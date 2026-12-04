@@ -14,7 +14,7 @@ This is the device side. `LcdPanel` turns finished BGRX frames into a lit panel.
 - **One process per panel.** WinUSB is exclusive, and HID frames would interleave. A failed open is usually TRCC.
 - **Keepalive.** Resend every second, otherwise the firmware falls back to its logo.
 - **The Panel id is persistent.** It keys saved settings, so never change its format.
-- **`Present` takes ownership** and may reverse the array in place.
+- **`Present` keeps the array and never changes it** (it clones to turn or dim a frame), so callers must not change it afterwards either.
 
 ## Key files
 

@@ -138,7 +138,7 @@ public sealed class LcdHubClient : IDisposable
             if (_panels.Count == 0) return;
             // Only the newest frame per panel is sent; the one it replaces is free again.
             if (_pending.TryGetValue((panelId, toast), out var replaced)) ReturnLocked(replaced.Pixels);
-            _pending[(panelId, toast)] = (pixels, alert, (uint)Math.Min(lifetime.TotalMilliseconds, uint.MaxValue));
+            _pending[(panelId, toast)] = (pixels, alert, (uint)Math.Clamp(lifetime.TotalMilliseconds, 0, uint.MaxValue));
         }
         _wake.Set();
     }
@@ -201,7 +201,8 @@ public sealed class LcdHubClient : IDisposable
         lock (_gate)
         {
             if (text.Length == 0) _statuses.Remove(key);
-            else _statuses[key] = (text, level, color, validFor is { } v ? Environment.TickCount64 + (long)v.TotalMilliseconds : 0);
+            else _statuses[key] = (text, level, color,
+                validFor is { } v && v > TimeSpan.Zero ? Environment.TickCount64 + (long)Math.Min(v.TotalMilliseconds, uint.MaxValue) : 0);
             _statusesDue.Add(key);
         }
         _wake.Set();
@@ -214,13 +215,18 @@ public sealed class LcdHubClient : IDisposable
     {
         _stop.Cancel();
         _wake.Set();
-        _thread.Join(2000);
+        if (_thread.Join(2000))
+        {
+            _wake.Dispose();
+            _stop.Dispose();
+        }
     }
 
     private void Run()
     {
         while (!_stop.IsCancellationRequested)
         {
+            Thread? reader = null;
             try
             {
                 using var pipe = new NamedPipeClientStream(".", LcdHubWire.PipeName, PipeDirection.InOut, LcdHubWire.PipeOptions);
@@ -228,7 +234,7 @@ public sealed class LcdHubClient : IDisposable
                 LcdHubWire.Write(pipe, LcdHubWire.Hello(_name));
                 lock (_gate) _statusesDue.UnionWith(_statuses.Keys);
                 _wake.Set();
-                var reader = new Thread(() => ReadPanels(pipe)) { IsBackground = true, Name = "LcdHubClient reader" };
+                reader = new Thread(() => ReadPanels(pipe)) { IsBackground = true, Name = "LcdHubClient reader" };
                 reader.Start();
                 // The reader is first to see the hub go: IsConnected only turns false on a failed
                 // write, and a producer with nothing new to send wouldn't write for a long time.
@@ -246,7 +252,7 @@ public sealed class LcdHubClient : IDisposable
                         {
                             if (_statuses.TryGetValue(key, out var s) && s.ExpiresAt != 0 && s.ExpiresAt <= now) _statuses.Remove(key);
                             statuses.Add(_statuses.TryGetValue(key, out s)
-                                ? LcdHubWire.Status(key, s.Text, s.Level, s.Color, s.ExpiresAt == 0 ? 0 : (uint)Math.Max(1, s.ExpiresAt - now))
+                                ? LcdHubWire.Status(key, s.Text, s.Level, s.Color, s.ExpiresAt == 0 ? 0 : (uint)Math.Clamp(s.ExpiresAt - now, 1, uint.MaxValue))
                                 : LcdHubWire.Status(key, "", LcdHubStatusLevel.Info));
                         }
                         _statusesDue.Clear();
@@ -262,6 +268,7 @@ public sealed class LcdHubClient : IDisposable
             catch (TimeoutException) { }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { } // a hub run by another user
+            reader?.Join(2000);
             SetPanels([]);
             _stop.Token.WaitHandle.WaitOne(RetryInterval);
         }
@@ -290,6 +297,7 @@ public sealed class LcdHubClient : IDisposable
         {
             if (panels.Count == 0 && _panels.Count == 0) return;
             _panels = panels;
+            foreach (var pending in _pending.Values) ReturnLocked(pending.Pixels);
             _pending.Clear();
             _visibility.Clear();
         }

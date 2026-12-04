@@ -16,8 +16,9 @@ internal sealed record Theme(DayPhase Phase, double SunProgress, uint SkyTop, ui
     /// <param name="sunrise">Today's, when the weather knows it; otherwise a plain 7-to-7 day.</param>
     public static Theme For(DateTime now, double latitude, DateTime? sunrise, DateTime? sunset)
     {
-        var rise = sunrise ?? now.Date.AddHours(7);
-        var set = sunset ?? now.Date.AddHours(19);
+        // Today's times of yesterday's sunrise and sunset beat a guess, if the weather is stale.
+        var rise = sunrise is { } r ? now.Date + r.TimeOfDay : now.Date.AddHours(7);
+        var set = sunset is { } s ? now.Date + s.TimeOfDay : now.Date.AddHours(19);
         var phase = (now - rise).Duration() < Twilight ? DayPhase.Dawn
             : (now - set).Duration() < Twilight ? DayPhase.Dusk
             : now > rise && now < set ? DayPhase.Day
@@ -54,8 +55,8 @@ internal sealed record Theme(DayPhase Phase, double SunProgress, uint SkyTop, ui
     /// </summary>
     public static double Daylight(DateTime now, DateTime? sunrise, DateTime? sunset)
     {
-        var rise = sunrise ?? now.Date.AddHours(7);
-        var set = sunset ?? now.Date.AddHours(19);
+        var rise = sunrise is { } r ? now.Date + r.TimeOfDay : now.Date.AddHours(7);
+        var set = sunset is { } s ? now.Date + s.TimeOfDay : now.Date.AddHours(19);
         if (now >= rise && now <= set) return 1;
         var fromDark = now > set ? Twilight - (now - set) : Twilight - (rise - now);
         return Math.Clamp(fromDark / Twilight, 0, 1);

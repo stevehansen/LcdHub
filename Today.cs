@@ -68,7 +68,8 @@ internal static unsafe class Today
             {
                 int wx = wide ? bw + bw / 2 : bw / 2, wy = wide ? 0 : bh;
                 if (wide) Box(px, w, h, bw, h / 8, Math.Max(1, w / 640), h * 3 / 4, text, 0.15);
-                if (opt.Effects) SunArc(px, w, h, s, wx, wy + bh - small * 2, Math.Min(bw / 2 - small, bh - small * 3), theme);
+                var arcR = Math.Min(bw / 2 - small, bh - small * 3);
+                if (opt.Effects && arcR > 0) SunArc(px, w, h, s, wx, wy + bh - small * 2, arcR, theme);
                 DrawText(dc, weather.Place, wx, wy + bh / 12, small, muted);
                 DrawText(dc, $"{weather.Temperature.ToString("0", culture)}°", wx, wy + bh / 2 - big * 3 / 5, big, text, bold: true);
                 DrawText(dc, Describe(weather.Code), wx, wy + bh / 2 + big / 2, small, weather.Code >= 95 ? 0xFF6060u : subText);

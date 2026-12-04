@@ -18,7 +18,7 @@ internal sealed unsafe class VideoFeed : LcdFeed
 
     protected override void Run()
     {
-        Mf.CoInitializeEx(IntPtr.Zero, Mf.COINIT_MULTITHREADED);
+        var com = Mf.CoInitializeEx(IntPtr.Zero, Mf.COINIT_MULTITHREADED) >= 0;
         var started = Mf.MFStartup(Mf.MF_VERSION, 0) >= 0;
         try
         {
@@ -28,7 +28,7 @@ internal sealed unsafe class VideoFeed : LcdFeed
         finally
         {
             if (started) Mf.MFShutdown();
-            Mf.CoUninitialize();
+            if (com) Mf.CoUninitialize();
         }
     }
 
@@ -68,6 +68,7 @@ internal sealed unsafe class VideoFeed : LcdFeed
                 if ((flags & Mf.MF_SOURCE_READERF_ENDOFSTREAM) != 0)
                 {
                     if (sample != IntPtr.Zero) Mf.Release(sample);
+                    if (firstPts is null) { Error = "no video frames"; return; }
                     if (Mf.SeekToStart(reader) < 0) { Error = "can't loop"; return; }
                     loopStart = Clock;
                     firstPts = null;

@@ -102,8 +102,10 @@ internal sealed class Region(PanelSlot slot, RegionRect rect)
     public uint[]? Pixels;
     /// <summary>A status strip, drawn by the hub: no rotation, no feed, not told to producers.</summary>
     public bool IsStatus => Rect.Status;
-    // A status strip's page count when last drawn.
+    // A status strip's page count and current page when last drawn.
     public int Pages = 1;
+    public int Page;
+    public long PagedAt;
 }
 
 /// <summary>
@@ -337,14 +339,30 @@ internal static class Hub
                         var show = _settings.Panels.GetValueOrDefault(slot.Id)?.Layout.Find(e => e.Region == region.Name)?.Show
                             ?? [.. StatusStrip.Parts];
                         var withClock = show.Contains(StatusStrip.Time);
+                        if (region.Pages > 1)
+                        {
+                            if (region.PagedAt == 0) region.PagedAt = now;
+                            else if (now - region.PagedAt >= (long)interval.TotalMilliseconds)
+                            {
+                                region.Page = (region.Page + 1) % region.Pages;
+                                region.PagedAt = now;
+                            }
+                        }
+                        else
+                        {
+                            region.Page = 0;
+                            region.PagedAt = now;
+                        }
                         var key = new StatusKey(_statusVersion,
                             withClock || show.Contains(StatusStrip.Date) ? today.Minute : null,
                             show.Contains(StatusStrip.Weather) ? today.Weather : null,
-                            (int)(now / (long)interval.TotalMilliseconds % region.Pages), _style);
+                            region.Page, _style);
                         if (Equals(key, region.LastSent)) continue;
                         region.LastSent = key;
                         if (StatusStrip.Paint(region.Width, region.Height, StatusLinesLocked(show, clock, today.Weather),
                                 withClock ? clock : null, _style, key.Page, out region.Pages) is not { } strip) continue;
+                        region.Page %= region.Pages;
+                        if (region.Pages <= 1) region.PagedAt = now;
                         region.Pixels = strip;
                         changed = true;
                         continue;
@@ -417,12 +435,20 @@ internal static class Hub
     {
         var (w, h) = (slot.Panel.Width, slot.Panel.Height);
         if (slot.Regions is [{ Pixels: { } whole } only] && only.Width == w && only.Height == h) return whole;
-        var pixels = new uint[w * h];
-        foreach (var r in slot.Regions)
+        var regions = new (RegionRect Rect, uint[]? Pixels)[slot.Regions.Count];
+        for (int i = 0; i < slot.Regions.Count; i++) regions[i] = (slot.Regions[i].Rect, slot.Regions[i].Pixels);
+        return Compose(w, h, regions);
+    }
+
+    internal static uint[] Compose(int width, int height, IReadOnlyList<(RegionRect Rect, uint[]? Pixels)> regions)
+    {
+        if (regions is [{ Pixels: { } whole } only] && only.Rect.Width == width && only.Rect.Height == height) return whole;
+        var pixels = new uint[width * height];
+        foreach (var (rect, src) in regions)
         {
-            if (r.Pixels is not { } src) continue;
-            for (int row = 0; row < r.Height; row++)
-                src.AsSpan(row * r.Width, r.Width).CopyTo(pixels.AsSpan((r.Rect.Y + row) * w + r.Rect.X));
+            if (src is null) continue;
+            for (int row = 0; row < rect.Height; row++)
+                src.AsSpan(row * rect.Width, rect.Width).CopyTo(pixels.AsSpan((rect.Y + row) * width + rect.X));
         }
         return pixels;
     }
@@ -504,7 +530,7 @@ internal static class Hub
             slot.Takeover = null;
         }
         foreach (var region in slot.Regions)
-            if (!region.IsStatus && _settings.Panels.GetValueOrDefault(region.Id)?.VideoPath is { } video) PlayVideo(region, video);
+            if (!region.IsStatus && _settings.Panels.GetValueOrDefault(region.Id)?.VideoPath is { } video) PlayVideo(region, video, save: false);
     }
 
     /// <summary>The panel's regions by its layout; strips that don't fit go under ⚠ Settings.</summary>
@@ -569,9 +595,7 @@ internal static class Hub
     {
         var now = DateTime.Now;
         var weather = WeatherSource.Current;
-        // Today's times of yesterday's sunrise and sunset beat a guess, if the weather is stale.
-        DateTime? OnToday(DateTime? t) => t is { } v ? now.Date + v.TimeOfDay : null;
-        var daylight = Theme.Daylight(now, OnToday(weather?.Sunrise), OnToday(weather?.Sunset));
+        var daylight = Theme.Daylight(now, weather?.Sunrise, weather?.Sunset);
         var night = _settings.NightBrightness;
         var brightness = (int)Math.Round(night + (100 - night) * daylight);
         foreach (var slot in Slots) slot.Panel.Brightness = brightness;
@@ -673,7 +697,7 @@ internal static class Hub
                 }
                 var video = s.Panels.GetValueOrDefault(region.Id)?.VideoPath;
                 if (video == old.Panels.GetValueOrDefault(region.Id)?.VideoPath) continue;
-                if (video is not null) PlayVideo(region, video);
+                if (video is not null) PlayVideo(region, video, save: false);
                 else if (region.Feed is VideoFeed) SetFeed(region, null, save: false);
             }
         }
@@ -682,6 +706,7 @@ internal static class Hub
         Launcher.Apply(s.Launch);
         _todayVersion++;
         SyncStyle();
+        SyncBrightness();
         Refresh();
         return true;
     }
@@ -762,11 +787,16 @@ internal static class Hub
         SetFeed(region, null);
     }
 
-    public static void PlayVideo(Region region, string path)
+    public static void PlayVideo(Region region, string path) => PlayVideo(region, path, save: true);
+
+    private static void PlayVideo(Region region, string path, bool save)
     {
-        SetFeed(region, new VideoFeed(path, region.Slot.Panel, region.Width, region.Height, PresentFeedFrame, PostFeedEnded));
-        _settings.For(region.Id).VideoPath = path;
-        _settings.Save();
+        SetFeed(region, new VideoFeed(path, region.Slot.Panel, region.Width, region.Height, PresentFeedFrame, PostFeedEnded), save: save);
+        if (save)
+        {
+            _settings.For(region.Id).VideoPath = path;
+            _settings.Save();
+        }
     }
 
     public static void MirrorWindow(Region region, IntPtr hwnd) =>
@@ -800,7 +830,7 @@ internal static class Hub
             p.VideoPath = null;
             _settings.Save();
         }
-        if (feed is not null && _settings.Panels.GetValueOrDefault(region.Id) is { Pinned: not null } pinned)
+        if (save && feed is not null && _settings.Panels.GetValueOrDefault(region.Id) is { Pinned: not null } pinned)
         {
             // A feed is chosen instead of the pinned producer, not underneath it.
             pinned.Pinned = null;
