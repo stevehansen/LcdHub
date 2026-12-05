@@ -119,6 +119,12 @@ var threw = false;
 try { LcdHubWire.Read(new MemoryStream(truncated)); } catch (IOException) { threw = true; }
 Check(threw, "a truncated message throws");
 
+Check(Throws<IOException>(() => LcdHubWire.ParsePanels([0xFF, 0xFF, 0, 0, 1, 0, 1, 0])), "a panel count the body can't hold is refused");
+Check(Throws<ArgumentException>(() => LcdHubWire.ParsePanels(LcdHubWire.Panels([new("a", 480, 480)])[5..^1])),
+    "a truncated panel list throws ArgumentException, which the client's reader catches");
+Check(LcdHubWire.ParsePanels(LcdHubWire.Panels([new("zero", 0, 480), new("ok", 1920, 440), new("huge", 65535, 65535)])[5..])
+      .SequenceEqual([new LcdHubPanel("ok", 1920, 440)]), "panels of no size or too big for a frame are left out");
+
 var huge = new byte[] { 0xFF, 0xFF, 0xFF, 0x7F, 3 };
 threw = false;
 try { LcdHubWire.Read(new MemoryStream(huge)); } catch (IOException) { threw = true; }

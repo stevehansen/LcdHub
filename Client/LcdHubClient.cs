@@ -230,7 +230,8 @@ public sealed class LcdHubClient : IDisposable
             try
             {
                 using var pipe = new NamedPipeClientStream(".", LcdHubWire.PipeName, PipeDirection.InOut, LcdHubWire.PipeOptions);
-                pipe.Connect(1000);
+                // Cancellable, so Dispose doesn't wait out the timeout while the hub is down.
+                pipe.ConnectAsync(1000, _stop.Token).GetAwaiter().GetResult();
                 LcdHubWire.Write(pipe, LcdHubWire.Hello(_name));
                 lock (_gate) _statusesDue.UnionWith(_statuses.Keys);
                 _wake.Set();
@@ -242,10 +243,12 @@ public sealed class LcdHubClient : IDisposable
                 {
                     _wake.WaitOne(1000);
                     List<KeyValuePair<(string PanelId, bool Toast), (uint[] Pixels, bool Alert, uint LifetimeMs)>> frames;
-                    var statuses = new List<byte[]>();
+                    List<byte[]> statuses;
                     lock (_gate)
                     {
+                        if (_pending.Count == 0 && _statusesDue.Count == 0) continue;
                         frames = _pending.ToList();
+                        statuses = new List<byte[]>(_statusesDue.Count);
                         _pending.Clear();
                         var now = Environment.TickCount64;
                         foreach (var key in _statusesDue)
@@ -268,6 +271,7 @@ public sealed class LcdHubClient : IDisposable
             catch (TimeoutException) { }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { } // a hub run by another user
+            catch (OperationCanceledException) { } // disposed while connecting
             reader?.Join(2000);
             SetPanels([]);
             _stop.Token.WaitHandle.WaitOne(RetryInterval);
@@ -288,6 +292,7 @@ public sealed class LcdHubClient : IDisposable
         }
         catch (IOException) { }
         catch (ObjectDisposedException) { }
+        catch (ArgumentException) { } // a corrupt body (out of range included): drop the connection, as for IOException
         _wake.Set();
     }
 
@@ -471,8 +476,16 @@ public static class LcdHubWire
     {
         var r = new Reader(body);
         var n = r.U16();
+        // Each entry takes at least 6 bytes (empty id, width, height).
+        if (n > (body.Length - 2) / 6) throw new IOException($"bad panel count {n}");
         var panels = new List<LcdHubPanel>(n);
-        for (int i = 0; i < n; i++) panels.Add(new LcdHubPanel(r.Str(), r.U16(), r.U16()));
+        for (int i = 0; i < n; i++)
+        {
+            var panel = new LcdHubPanel(r.Str(), r.U16(), r.U16());
+            // A panel no frame message could fill is a corrupt list; leaving it out keeps
+            // producers from allocating width×height for it.
+            if (panel.Width >= 1 && panel.Height >= 1 && (long)panel.Width * panel.Height <= MaxMessageBytes / 4) panels.Add(panel);
+        }
         return panels;
     }
 

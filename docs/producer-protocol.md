@@ -49,6 +49,14 @@ frames, status items, panel lists, the shared style and visibility cross the pip
 - **Both pipe ends open with `LcdHubWire.PipeOptions`** (`CurrentUserOnly | Asynchronous`).
   Without overlapped I/O, a write waits behind the pending read on the other thread: frames
   stall, and the hub's Panels broadcast under its gate can hang the UI thread.
+- **A corrupt message from the hub is a disconnect, never a crash.** The client's reader runs
+  on a raw thread, where an unhandled exception ends the producer's process, so it treats
+  `ArgumentException` from a short body like `IOException` and reconnects. `ParsePanels` refuses
+  a count the body can't hold and leaves out panels of no size or more pixels than a frame
+  message can carry, so producers never allocate width × height for one.
+- **`Dispose` doesn't wait out a connect attempt.** The client connects with `ConnectAsync`
+  on its stop token, so a producer turning output off on its UI thread doesn't freeze while
+  the hub is down.
 - **Per-user pipe.** A hub run by another user is unreachable (`UnauthorizedAccessException`) by
   design.
 - **Hello comes first.** Anything else first, or a version mismatch, closes the connection.
