@@ -61,6 +61,11 @@ that belongs to [scheduling](scheduling.md).
 - **LY handshake after a crash.** A sender stopped between a frame and its ACK leaves a reply
   unread, and the firmware then refuses everything until that reply is read. `LyLink` drains
   replies before its handshake.
+- **An LY panel can stop answering.** The 11" has been seen to show its own logo and give no reply
+  to the handshake, while Windows still listed it as fine. When the handshake gets no reply,
+  `LyLink` aborts and resets both pipes (clearing a halt or data toggle mismatch on both ends) and
+  asks once more. `--diagnose` logs whether that helped. If it didn't, the firmware itself is
+  stuck and needs a replug: restarting the device from software needs admin rights.
 - **The LY bulk endpoint varies.** At least one unit takes `0x09` where trcc-linux uses `0x01`, so
   the link queries the pipes rather than hard-coding the endpoint.
 - **LY size comes from the handshake.** The 9.16" (PM 65/66, 1920×462) and the 11" (PM 69,
