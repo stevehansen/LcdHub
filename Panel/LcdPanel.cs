@@ -510,9 +510,13 @@ internal sealed class LcdPanel : IDisposable
             link.SetTimeout(outPipe, TimeoutMs);
             link.Drain();
 
-            var hello = new byte[2048];
-            hello[0] = 0x02; hello[1] = 0xFF; hello[8] = 0x01;
-            var resp = link.WritePipe(hello) ? link.ReadAck() : null;
+            var resp = link.Hello();
+            if (resp is null)
+            {
+                link.ResetPipes();
+                resp = link.Hello();
+                Diagnose.Log(resp is null ? "lcd: no reply, even after resetting the pipes" : "lcd: answered once the pipes were reset");
+            }
             if (resp is null || resp.Length < 37 || resp[0] != 3 || resp[1] != 0xFF || resp[8] != 1)
             {
                 Diagnose.Log($"lcd: handshake failed ({(resp is null ? "no reply" : Convert.ToHexString(resp.AsSpan(0, Math.Min(40, resp.Length))))})");
@@ -551,6 +555,30 @@ internal sealed class LcdPanel : IDisposable
             while (stale < 8 && ReadAck() is not null) stale++;
             SetTimeout(_inPipe, TimeoutMs);
             if (stale > 0) Diagnose.Log($"lcd: drained {stale} stale repl{(stale == 1 ? "y" : "ies")}");
+        }
+
+        private byte[]? Hello()
+        {
+            var hello = new byte[2048];
+            hello[0] = 0x02; hello[1] = 0xFF; hello[8] = 0x01;
+            return WritePipe(hello) ? ReadAck() : null;
+        }
+
+        /// <summary>
+        /// The most that can be reset without admin rights. A transfer cut off midway can leave
+        /// the two ends disagreeing on an endpoint's halt or data toggle, and the firmware then
+        /// drops whatever comes without a word. Resetting a pipe clears both, here and on the
+        /// device (CLEAR_FEATURE ENDPOINT_HALT). A firmware that has itself locked up still needs
+        /// a replug.
+        /// </summary>
+        private void ResetPipes()
+        {
+            foreach (var pipe in (ReadOnlySpan<byte>)[_outPipe, _inPipe])
+            {
+                LcdNative.WinUsb_AbortPipe(_usb, pipe);
+                LcdNative.WinUsb_ResetPipe(_usb, pipe);
+            }
+            Drain();
         }
 
         private void SetTimeout(byte pipe, uint ms) =>
@@ -817,6 +845,14 @@ internal static unsafe partial class LcdNative
     [LibraryImport("winusb.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool WinUsb_ReadPipe(IntPtr iface, byte pipeId, byte* buf, uint len, out uint transferred, IntPtr overlapped);
+
+    [LibraryImport("winusb.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool WinUsb_AbortPipe(IntPtr iface, byte pipeId);
+
+    [LibraryImport("winusb.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool WinUsb_ResetPipe(IntPtr iface, byte pipeId);
 
     [LibraryImport("gdiplus.dll")]
     public static partial int GdiplusStartup(out IntPtr token, ref GdiplusStartupInput input, IntPtr output);
